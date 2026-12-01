@@ -1,0 +1,7 @@
+# Herramientas de análisis de seguridad.
+# No se instalan en producción: ahí solo va lo de base.txt.
+-r base.txt
+
+bandit==1.9.4
+pip-audit==2.10.1
+detect-secrets==1.5.0

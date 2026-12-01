@@ -1,0 +1,31 @@
+Run started:2026-12-01 18:47:26.399503+00:00
+
+Test results:
+>> Issue: [B106:hardcoded_password_funcarg] Possible hardcoded password: '12345678'
+   Severity: Low   Confidence: Medium
+   CWE: CWE-259 (https://cwe.mitre.org/data/definitions/259.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html
+   Location: .\apps\accounts\tests\test_registro.py:63:39
+62	    def test_rechaza_contrasena_debil(self):
+63	        r = self.client.post(self.url, payload(password="12345678", password2="12345678"),
+64	                             format="json")
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 519
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 1
+		Medium: 0
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 1
+		High: 0
+Files skipped (0):
