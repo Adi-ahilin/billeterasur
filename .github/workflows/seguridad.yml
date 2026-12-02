@@ -1,0 +1,110 @@
+name: Seguridad y pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend — pruebas y análisis
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: billeterasur
+          POSTGRES_USER: billeterasur
+          POSTGRES_PASSWORD: clave-de-pruebas
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # Entorno efímero que se destruye al terminar el trabajo. Ningún secreto
+      # real entra al pipeline: la llave y la contraseña de abajo solo existen
+      # durante esta ejecución y no sirven en ningún otro lugar.
+      SECRET_KEY: clave-efimera-solo-para-integracion-continua
+      DEBUG: "True"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      DB_NAME: billeterasur
+      DB_USER: billeterasur
+      DB_PASSWORD: clave-de-pruebas
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependencias
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements/dev.txt
+
+      - name: Pruebas automatizadas
+        working-directory: backend
+        run: python manage.py test
+
+      - name: Análisis estático sobre código de producción
+        working-directory: backend
+        run: python -m bandit -r . -x "*/tests/*,*/tests.py" -ll
+
+      - name: Dependencias del backend
+        working-directory: backend
+        run: python -m pip_audit -r requirements/base.txt
+
+      - name: Configuración de despliegue
+        working-directory: backend
+        env:
+          DEBUG: "False"
+          ALLOWED_HOSTS: billeterasur.cl
+        run: python manage.py check --deploy
+
+  frontend:
+    name: Frontend — linter, build y dependencias
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Linter
+        run: pnpm lint
+
+      - name: Build
+        run: pnpm build
+
+      # Este paso no bloquea mientras AB#264 siga abierto: la versión parchada
+      # de cross-spawn está en cuarentena por el control ASC-29 hasta el
+      # 06-12-2026. Se vuelve bloqueante al cerrar ese bug.
+      - name: Dependencias del frontend
+        continue-on-error: true
+        run: pnpm audit
