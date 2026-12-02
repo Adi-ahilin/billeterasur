@@ -15,8 +15,6 @@ import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
-
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -26,6 +24,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
+
 # Application definition
 
 INSTALLED_APPS = [
@@ -46,6 +45,7 @@ AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'apps.core.middleware.CabecerasSeguridadMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -135,7 +135,7 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-# Solo el frontend de desarrollo puede llamar a la API.
+
 # Solo el frontend de desarrollo puede llamar a la API.
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
@@ -143,10 +143,102 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 REST_FRAMEWORK = {
+    # Solo sesión con cookie. Se quita BasicAuthentication, que DRF trae
+    # por defecto: enviar usuario y contraseña en cada petición multiplica
+    # la exposición de la credencial y esquiva el bloqueo por intentos.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     # Por defecto DRF deja todo abierto. Lo invertimos: nada es público
     # salvo que la vista lo declare (RS-03).
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    # Límite de ráfagas sobre el registro (RS-06).
+    # Límite por IP. El límite por cuenta vive en apps.accounts.bloqueo (RS-06).
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"registro": "20/hour"},
+    "DEFAULT_THROTTLE_RATES": {"registro": "20/hour", "login": "60/hour"},
+}
+
+
+# ---------------------------------------------------------------------------
+# Endurecimiento de la configuración
+#
+# El comportamiento seguro es el valor por defecto y el entorno de desarrollo
+# lo relaja de forma explícita, porque en local no hay HTTPS. Todo puede
+# sobreescribirse por variable de entorno, así que el perfil de producción
+# vive en el entorno y no en el código.
+# ---------------------------------------------------------------------------
+
+EN_PRODUCCION = not DEBUG
+
+# --- Transporte -------------------------------------------------------------
+SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=EN_PRODUCCION)
+SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000 if EN_PRODUCCION else 0)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=EN_PRODUCCION)
+SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=EN_PRODUCCION)
+
+# Solo si la aplicación corre detrás de un proxy que termina TLS. Activarlo
+# sin ese proxy permite falsificar la cabecera y hacerle creer a Django que
+# una petición en claro llegó cifrada.
+if env.bool("BEHIND_TLS_PROXY", default=False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# --- Cabeceras nativas de Django --------------------------------------------
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# --- Cookie de sesión --------------------------------------------------------
+# El prefijo __Host- obliga al navegador a aceptar la cookie solo si viaja por
+# HTTPS, con Path=/ y sin atributo Domain. Es incompatible con http://, así que
+# en desarrollo se usa el nombre corriente.
+SESSION_COOKIE_NAME = env(
+    "SESSION_COOKIE_NAME",
+    default="__Host-sessionid" if EN_PRODUCCION else "sessionid",
+)
+SESSION_COOKIE_SECURE = env.bool("SESSION_COOKIE_SECURE", default=EN_PRODUCCION)
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = env("SESSION_COOKIE_SAMESITE", default="Lax")
+SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=1800)  # 30 minutos
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+# Renueva el plazo con cada petición: lo que cierra la sesión es la
+# inactividad, no el uso continuado.
+SESSION_SAVE_EVERY_REQUEST = True
+
+# --- Cookie CSRF -------------------------------------------------------------
+CSRF_COOKIE_NAME = env(
+    "CSRF_COOKIE_NAME",
+    default="__Host-csrftoken" if EN_PRODUCCION else "csrftoken",
+)
+CSRF_COOKIE_SECURE = env.bool("CSRF_COOKIE_SECURE", default=EN_PRODUCCION)
+CSRF_COOKIE_HTTPONLY = False  # el frontend tiene que leerla para reenviarla
+CSRF_COOKIE_SAMESITE = env("CSRF_COOKIE_SAMESITE", default="Lax")
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS",
+    default=["http://localhost:5173", "http://127.0.0.1:5173"],
+)
+
+# El frontend se sirve desde otro puerto y necesita enviar la cookie de sesión.
+CORS_ALLOW_CREDENTIALS = True
+
+# ---------------------------------------------------------------------------
+# Registro de actividad de seguridad
+#
+# Se registra quién intentó qué y con qué resultado, nunca el dato en sí:
+# sin contraseñas, sin tokens, sin cuerpos completos de petición, y con
+# correo y RUT enmascarados. Un log tiene que servir para investigar un
+# incidente sin convertirse él mismo en la próxima filtración.
+# ---------------------------------------------------------------------------
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "seguridad": {"format": "{asctime} {levelname} {name} {message}", "style": "{"},
+    },
+    "handlers": {
+        "consola": {"class": "logging.StreamHandler", "formatter": "seguridad"},
+    },
+    "loggers": {
+        "seguridad": {"handlers": ["consola"], "level": "INFO", "propagate": False},
+    },
 }
