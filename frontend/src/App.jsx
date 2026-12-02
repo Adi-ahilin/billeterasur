@@ -1,131 +1,142 @@
-import { useState } from "react";
-import { registrarUsuario } from "./api";
+import { useEffect, useState } from "react";
+import { cerrarSesion, iniciarSesion, obtenerPerfil } from "./api";
+import Registro from "./Registro";
 import "./App.css";
 
-const CAMPOS = [
-  { id: "full_name", etiqueta: "Nombre completo", tipo: "text", ejemplo: "Ana Pérez",
-    ayuda: "" },
-  { id: "rut", etiqueta: "RUT", tipo: "text", ejemplo: "12.345.678-5",
-    ayuda: "Con o sin puntos. Se valida el dígito verificador." },
-  { id: "email", etiqueta: "Correo electrónico", tipo: "email", ejemplo: "ana@ejemplo.cl",
-    ayuda: "" },
-  { id: "phone", etiqueta: "Teléfono", tipo: "tel", ejemplo: "+56912345678",
-    ayuda: "Formato +56 seguido de 9 dígitos." },
-  { id: "password", etiqueta: "Contraseña", tipo: "password", ejemplo: "",
-    ayuda: "Mínimo 12 caracteres. No puede ser una clave común ni parecerse a tus datos." },
-  { id: "password2", etiqueta: "Repetir contraseña", tipo: "password", ejemplo: "", ayuda: "" },
-];
-
-const VACIO = { full_name: "", rut: "", email: "", phone: "", password: "", password2: "" };
-
 export default function App() {
-  const [valores, setValores] = useState(VACIO);
+  const [perfil, setPerfil] = useState(null);
+  const [vista, setVista] = useState("login");
+  const [revisando, setRevisando] = useState(true);
+
+  useEffect(() => {
+    // Al cargar se pregunta si ya hay sesion abierta. La respuesta ademas
+    // entrega la cookie CSRF que se necesita despues para cerrar sesion.
+    obtenerPerfil().then((r) => {
+      if (r.ok) setPerfil(r.datos);
+      setRevisando(false);
+    });
+  }, []);
+
+  if (revisando) {
+    return (
+      <main className="pantalla">
+        <section className="tarjeta">
+          <div className="marca">BilleteraSur</div>
+          <p className="bajada">Comprobando sesión…</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (perfil) return <Perfil perfil={perfil} alSalir={() => setPerfil(null)} />;
+  if (vista === "registro") return <Registro alVolver={() => setVista("login")} />;
+  return <Login alEntrar={setPerfil} alRegistrarse={() => setVista("registro")} />;
+}
+
+function Login({ alEntrar, alRegistrarse }) {
+  const [valores, setValores] = useState({ email: "", password: "" });
   const [errores, setErrores] = useState({});
   const [enviando, setEnviando] = useState(false);
-  const [creada, setCreada] = useState(null);
 
   function cambiar(id, valor) {
     setValores((previos) => ({ ...previos, [id]: valor }));
-    if (errores[id]) {
-      setErrores((previos) => ({ ...previos, [id]: undefined }));
-    }
+    if (errores[id]) setErrores((previos) => ({ ...previos, [id]: undefined }));
   }
 
   async function enviar(evento) {
     evento.preventDefault();
     setEnviando(true);
     setErrores({});
-
-    // La validación del cliente es solo una ayuda visual:
-    // el servidor vuelve a validar todo (RS-04).
-    const resultado = await registrarUsuario(valores);
-
-    if (resultado.ok) {
-      setCreada(resultado.datos);
-      setValores(VACIO);
-    } else {
-      setErrores(resultado.errores);
-    }
+    const resultado = await iniciarSesion(valores);
+    if (resultado.ok) alEntrar(resultado.datos);
+    else setErrores(resultado.errores);
     setEnviando(false);
-  }
-
-  if (creada) {
-    return (
-      <main className="pantalla">
-        <section className="tarjeta exito">
-          <div className="marca">BilleteraSur</div>
-          <h1>Cuenta creada</h1>
-          <p className="mensaje">{creada.mensaje}</p>
-          <dl className="resumen">
-            <dt>Nombre</dt>
-            <dd>{creada.full_name}</dd>
-            <dt>Correo</dt>
-            <dd>{creada.email}</dd>
-            <dt>Identificador</dt>
-            <dd className="mono">{creada.id}</dd>
-            <dt>Estado</dt>
-            <dd>
-              <span className="pastilla">
-                {creada.is_active ? "Activa" : "Inactiva hasta verificar"}
-              </span>
-            </dd>
-          </dl>
-          <p className="pie">
-            El identificador es un UUID y no un número correlativo, de modo que no se pueden
-            recorrer las cuentas probando valores.
-          </p>
-          <button className="boton secundario" onClick={() => setCreada(null)}>
-            Registrar otra cuenta
-          </button>
-        </section>
-      </main>
-    );
   }
 
   return (
     <main className="pantalla">
       <section className="tarjeta">
         <div className="marca">BilleteraSur</div>
-        <h1>Crear cuenta</h1>
-        <p className="bajada">
-          Tu cuenta queda inactiva hasta que verifiques tu correo y tu teléfono.
-        </p>
+        <h1>Iniciar sesión</h1>
+        <p className="bajada">Accede a tu cuenta para ver tu perfil.</p>
 
         {errores.general && (
-          <div className="alerta" role="alert">
-            {errores.general.join(" ")}
-          </div>
+          <div className="alerta" role="alert">{errores.general.join(" ")}</div>
         )}
 
         <form onSubmit={enviar} noValidate>
-          {CAMPOS.map((campo) => (
-            <div className="campo" key={campo.id}>
-              <label htmlFor={campo.id}>{campo.etiqueta}</label>
-              <input
-                id={campo.id}
-                name={campo.id}
-                type={campo.tipo}
-                placeholder={campo.ejemplo}
-                value={valores[campo.id]}
-                autoComplete={campo.tipo === "password" ? "new-password" : "on"}
-                aria-invalid={Boolean(errores[campo.id])}
-                aria-describedby={errores[campo.id] ? `${campo.id}-error` : undefined}
-                onChange={(evento) => cambiar(campo.id, evento.target.value)}
-              />
-              {errores[campo.id] ? (
-                <p className="error" id={`${campo.id}-error`}>
-                  {[].concat(errores[campo.id]).join(" ")}
-                </p>
-              ) : (
-                campo.ayuda && <p className="ayuda">{campo.ayuda}</p>
-              )}
-            </div>
-          ))}
+          <div className="campo">
+            <label htmlFor="email">Correo electrónico</label>
+            <input
+              id="email" name="email" type="email" placeholder="ana@ejemplo.cl"
+              value={valores.email} autoComplete="username"
+              onChange={(e) => cambiar("email", e.target.value)}
+            />
+            {errores.email && <p className="error">{[].concat(errores.email).join(" ")}</p>}
+          </div>
+
+          <div className="campo">
+            <label htmlFor="password">Contraseña</label>
+            <input
+              id="password" name="password" type="password"
+              value={valores.password} autoComplete="current-password"
+              onChange={(e) => cambiar("password", e.target.value)}
+            />
+            {errores.password && <p className="error">{[].concat(errores.password).join(" ")}</p>}
+          </div>
 
           <button className="boton" type="submit" disabled={enviando}>
-            {enviando ? "Creando cuenta…" : "Crear cuenta"}
+            {enviando ? "Entrando…" : "Entrar"}
           </button>
         </form>
+
+        <p className="ayuda">
+          El mensaje de error es el mismo para contraseña incorrecta y para cuenta
+          inexistente: distinguirlos permitiría averiguar qué correos están registrados.
+        </p>
+
+        <button className="boton secundario" onClick={alRegistrarse}>
+          Crear una cuenta
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function Perfil({ perfil, alSalir }) {
+  const [saliendo, setSaliendo] = useState(false);
+
+  async function salir() {
+    setSaliendo(true);
+    await cerrarSesion();
+    alSalir();
+  }
+
+  return (
+    <main className="pantalla">
+      <section className="tarjeta exito">
+        <div className="marca">BilleteraSur</div>
+        <h1>Mi cuenta</h1>
+        <dl className="resumen">
+          <dt>Nombre</dt>
+          <dd>{perfil.full_name}</dd>
+          <dt>Correo</dt>
+          <dd>{perfil.email}</dd>
+          <dt>RUT</dt>
+          <dd className="mono">{perfil.rut}</dd>
+          <dt>Teléfono</dt>
+          <dd className="mono">{perfil.phone}</dd>
+          <dt>Identificador</dt>
+          <dd className="mono">{perfil.id}</dd>
+        </dl>
+        <p className="pie">
+          El RUT y el teléfono llegan enmascarados desde el servidor. El dato completo no
+          sale de la API ni siquiera para su propio titular, porque ninguna función de la
+          aplicación lo necesita en el navegador.
+        </p>
+        <button className="boton" onClick={salir} disabled={saliendo}>
+          {saliendo ? "Cerrando sesión…" : "Cerrar sesión"}
+        </button>
       </section>
     </main>
   );
