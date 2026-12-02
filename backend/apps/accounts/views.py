@@ -5,6 +5,9 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+from .models import User
 
 from apps.core.enmascarado import enmascarar_correo
 
@@ -23,6 +26,10 @@ logger = logging.getLogger("seguridad")
 # registrados, que es el primer paso de un ataque dirigido (RF-02).
 MENSAJE_GENERICO = "Correo o contraseña incorrectos."
 MENSAJE_BLOQUEO = "Demasiados intentos fallidos. Intenta nuevamente más tarde."
+MENSAJE_SIN_VERIFICAR = (
+    "Tu cuenta existe pero todavía no está verificada. "
+    "Revisa tu correo y tu teléfono para activarla."
+)
 
 
 class RegistroView(APIView):
@@ -40,7 +47,7 @@ class RegistroView(APIView):
         datos["mensaje"] = "Cuenta creada. Verifica tu correo y tu teléfono para activarla."
         return Response(datos, status=status.HTTP_201_CREATED)
 
-
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class LoginView(APIView):
     """Inicia sesión y entrega una cookie de sesión (RF-02)."""
 
@@ -63,6 +70,19 @@ class LoginView(APIView):
         user = authenticate(request, username=email, password=password)
 
         if user is None:
+            # authenticate() devuelve None tanto si la credencial es incorrecta
+            # como si la cuenta está inactiva, y el mensaje genérico existe para
+            # que nadie pueda averiguar qué correos están registrados. Pero quien
+            # ya acertó la contraseña no está enumerando: ya tiene la credencial.
+            # Decirle a esa persona que falta verificar su cuenta no le entrega
+            # nada nuevo, y le evita buscar un problema en su contraseña que no
+            # existe.
+            cuenta = User.objects.filter(email=email).first()
+            if cuenta is not None and cuenta.check_password(password):
+                logger.info("login rechazado por cuenta sin verificar usuario=%s", cuenta.id)
+                return Response({"detail": MENSAJE_SIN_VERIFICAR},
+                                status=status.HTTP_403_FORBIDDEN)
+
             total = registrar_fallo(email)
             # Nunca se registra la contraseña probada, ni siquiera fallida.
             logger.warning("login fallido correo=%s intentos=%s",
@@ -90,7 +110,7 @@ class LogoutView(APIView):
         logger.info("logout usuario=%s", usuario_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class PerfilView(APIView):
     """Datos de la propia cuenta y de ninguna otra."""
 

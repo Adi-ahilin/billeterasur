@@ -64,11 +64,23 @@ class LoginTests(TestCase):
         self.assertEqual(b.status_code, 401)
         self.assertEqual(a.json(), b.json())
 
-    def test_cuenta_inactiva_no_puede_entrar(self):
+    def test_cuenta_sin_verificar_con_clave_correcta_recibe_mensaje_util(self):
+        """Quien ya acertó la contraseña no está enumerando usuarios."""
         self.user.is_active = False
         self.user.save()
         r = self.client.post(self.url_login, self.credenciales(), format="json")
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("verificada", r.json()["detail"])
+
+    def test_cuenta_sin_verificar_con_clave_incorrecta_responde_generico(self):
+        """Sin la contraseña correcta no se revela que la cuenta existe."""
+        self.user.is_active = False
+        self.user.save()
+        r = self.client.post(self.url_login,
+                             self.credenciales(password="clave-equivocada"),
+                             format="json")
         self.assertEqual(r.status_code, 401)
+        self.assertNotIn("verificada", r.json()["detail"])
 
     def test_se_bloquea_tras_cinco_intentos_fallidos(self):
         for _ in range(5):
