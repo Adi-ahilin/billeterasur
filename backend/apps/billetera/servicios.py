@@ -1,17 +1,22 @@
+import uuid
+from base64 import b64encode
 from decimal import Decimal
+from io import BytesIO
 
+import segno
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Sum
+from django.utils import timezone
 
-from .models import Movimiento
-
+from .models import Cobro, Movimiento
 # Un unico mensaje para destino inexistente, sin verificar o inactivo: si
 # cada caso respondiera distinto, la API serviria para averiguar quien tiene
 # cuenta en BilleteraSur recorriendo RUTs.
 MENSAJE_DESTINO = "No es posible transferir a esa cuenta."
 MENSAJE_SALDO = "Saldo insuficiente para realizar la transferencia."
 MENSAJE_PROPIA = "No es posible transferir a la propia cuenta."
+MENSAJE_COBRO = "El cobro no está disponible."
 
 
 class ErrorTransferencia(Exception):
@@ -81,3 +86,52 @@ def transferir(origen, rut_destino, monto, operacion):
         contraparte=origen,
     )
     return envio, False
+
+class ErrorCobro(Exception):
+    def __init__(self, codigo, mensaje):
+        self.codigo = codigo
+        self.mensaje = mensaje
+        super().__init__(mensaje)
+
+
+def qr_en_base64(texto):
+    """Devuelve el QR como imagen PNG en base64, lista para un atributo src.
+
+    Se entrega como imagen y no como SVG a proposito: pintar en el navegador
+    un SVG que viene del servidor exigiria dangerouslySetInnerHTML, que es
+    justo lo que prohibe el control de la aplicacion.
+    """
+    memoria = BytesIO()
+    segno.make(texto, error="m").save(memoria, kind="png", scale=6, border=2)
+    return "data:image/png;base64," + b64encode(memoria.getvalue()).decode("ascii")
+
+
+@transaction.atomic
+def pagar_cobro(pagador, token):
+    """Paga un cobro reutilizando el servicio de transferencia.
+
+    El monto sale del cobro guardado, nunca de la peticion: el pagador solo
+    envia el token. Si el monto viniera en el cuerpo, bastaria con cambiarlo
+    en el navegador para pagar mil pesos una cuenta de cincuenta mil.
+    """
+    try:
+        cobro = Cobro.objects.select_for_update().get(token=token)
+    except Cobro.DoesNotExist:
+        raise ErrorCobro("cobro_no_disponible", MENSAJE_COBRO)
+
+    if cobro.comercio_id == pagador.pk:
+        raise ErrorCobro("cobro_propio", "No es posible pagar un cobro propio.")
+    # Las dos comprobaciones van DENTRO del bloqueo: si se hicieran antes,
+    # dos personas podrian pasarlas a la vez con el mismo codigo.
+    if cobro.estado != Cobro.Estado.PENDIENTE:
+        raise ErrorCobro("cobro_usado", "Este cobro ya fue pagado.")
+    if cobro.expira_en <= timezone.now():
+        raise ErrorCobro("cobro_expirado", "El cobro expiró. Pide uno nuevo al comercio.")
+
+    envio, _ = transferir(pagador, cobro.comercio.rut, cobro.monto, uuid.uuid4())
+
+    cobro.estado = Cobro.Estado.PAGADO
+    cobro.pagado_por = pagador
+    cobro.referencia_pago = envio.referencia
+    cobro.save(update_fields=["estado", "pagado_por", "referencia_pago"])
+    return cobro, envio

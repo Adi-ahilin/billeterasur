@@ -11,6 +11,24 @@ from .models import Movimiento, saldo_de
 from .serializers import ConsultaDestinatarioSerializer, TransferenciaSerializer
 from .servicios import MENSAJE_DESTINO, MENSAJE_PROPIA, ErrorTransferencia, transferir
 
+from .models import Cobro, Movimiento, saldo_de
+from .serializers import (
+    CobroSerializer,
+    ConsultaDestinatarioSerializer,
+    PagoCobroSerializer,
+    TransferenciaSerializer,
+)
+from .servicios import (
+    MENSAJE_COBRO,
+    MENSAJE_DESTINO,
+    MENSAJE_PROPIA,
+    ErrorCobro,
+    ErrorTransferencia,
+    pagar_cobro,
+    qr_en_base64,
+    transferir,
+)
+
 logger = logging.getLogger("seguridad")
 
 MOVIMIENTOS_VISIBLES = 10
@@ -123,3 +141,75 @@ class DestinatarioView(APIView):
                 "nombre": enmascarar_nombre(destino.full_name),
             }
         )
+
+
+class CobroView(APIView):
+    """El comercio genera el cobro y recibe el QR para mostrarlo en pantalla."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "cobro"
+
+    def post(self, request):
+        serializer = CobroSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        cobro = Cobro.objects.create(
+            comercio=request.user, monto=serializer.validated_data["monto"]
+        )
+        logger.info("cobro creado usuario=%s cobro=%s", request.user.pk, cobro.id)
+        return Response(
+            {
+                "token": str(cobro.token),
+                "monto": str(cobro.monto),
+                "expira_en": cobro.expira_en.isoformat(),
+                "qr": qr_en_base64(str(cobro.token)),
+            },
+            status=201,
+        )
+
+
+class DetalleCobroView(APIView):
+    """Quien va a pagar consulta que le estan cobrando antes de confirmar."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "cobro"
+
+    def get(self, request, token):
+        cobro = Cobro.objects.filter(token=token).select_related("comercio").first()
+        if cobro is None or not cobro.vigente:
+            return Response({"detail": MENSAJE_COBRO}, status=404)
+        return Response(
+            {
+                "monto": str(cobro.monto),
+                "comercio": enmascarar_nombre(cobro.comercio.full_name),
+                "expira_en": cobro.expira_en.isoformat(),
+            }
+        )
+
+
+class PagoCobroView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "transferencia"
+
+    def post(self, request):
+        serializer = PagoCobroSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            cobro, envio = pagar_cobro(request.user, serializer.validated_data["token"])
+        except (ErrorCobro, ErrorTransferencia) as error:
+            logger.warning(
+                "pago de cobro rechazado usuario=%s motivo=%s",
+                request.user.pk,
+                error.codigo,
+            )
+            return Response({"detail": error.mensaje}, status=400)
+
+        logger.info("cobro pagado usuario=%s cobro=%s", request.user.pk, cobro.id)
+        return Response(
+            {
+                "monto": str(cobro.monto),
+                "comercio": enmascarar_nombre(cobro.comercio.full_name),
+                "operacion": str(envio.referencia),
+                "saldo": str(saldo_de(request.user)),
+            },
+            status=201,
+        )    

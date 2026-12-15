@@ -6,6 +6,10 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Sum
 
+from datetime import timedelta
+
+from django.utils import timezone
+
 MENSAJE_INMUTABLE = "Los movimientos del libro mayor no se modifican ni se eliminan."
 
 
@@ -98,3 +102,63 @@ def saldo_de(usuario) -> Decimal:
         "total"
     ]
     return total if total is not None else Decimal("0.00")
+
+# Un QR de cobro vive poco a proposito: cuanto menos tiempo este vigente,
+# menos sirve una foto del codigo tomada por encima del hombro.
+DURACION_COBRO = timedelta(minutes=5)
+
+
+def expiracion_por_defecto():
+    return timezone.now() + DURACION_COBRO
+
+
+class Cobro(models.Model):
+    """Cobro con codigo QR dinamico: un solo uso y vigencia breve."""
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Pendiente de pago"
+        PAGADO = "PAGADO", "Pagado"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    comercio = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="cobros",
+    )
+    monto = models.DecimalField(max_digits=12, decimal_places=2)
+    # El token es lo unico que viaja dentro del QR. Es un UUID4, con ciento
+    # veintidos bits de azar y sin relacion con el cobro anterior: no se puede
+    # adivinar ni recorrer para pagar o leer cobros ajenos.
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    estado = models.CharField(
+        max_length=10, choices=Estado.choices, default=Estado.PENDIENTE
+    )
+    expira_en = models.DateTimeField(default=expiracion_por_defecto)
+    creado_en = models.DateTimeField(auto_now_add=True)
+    pagado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="cobros_pagados",
+    )
+    # Referencia de la transferencia que lo pago: enlaza el cobro con los dos
+    # asientos del libro mayor, de modo que el comprobante es verificable.
+    referencia_pago = models.UUIDField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-creado_en"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(monto__gt=0), name="cobro_monto_positivo"
+            ),
+        ]
+
+    @property
+    def vigente(self):
+        return (
+            self.estado == self.Estado.PENDIENTE and self.expira_en > timezone.now()
+        )
+
+    def __str__(self):
+        return f"Cobro {self.monto} {self.estado}"
