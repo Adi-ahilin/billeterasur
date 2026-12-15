@@ -96,3 +96,5 @@ export const iniciarSesion = (datos) =>
 export const cerrarSesion = () => pedir("/auth/logout/", { method: "POST" });
 
 export const obtenerPerfil = () => pedir("/auth/perfil/");
+
+export const obtenerSaldo = () => pedir("/billetera/saldo/");

@@ -1,4 +1,3 @@
-"""Autenticación y sesiones seguras (criterio 2.1.4)."""
 
 from django.conf import settings
 from django.core.cache import cache

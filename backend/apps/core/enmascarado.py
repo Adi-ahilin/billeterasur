@@ -43,3 +43,16 @@ def enmascarar_correo(correo):
     local, _, dominio = correo.partition("@")
     inicial = local[0] if local else ""
     return f"{inicial}***@{dominio}"
+
+def enmascarar_nombre(nombre: str) -> str:
+    """Deja el primer nombre y la inicial del siguiente: Ana Perez -> Ana P.
+
+    Alcanza para que quien envia reconozca a quien le esta enviando, y no
+    alcanza para construir un listado de personas a partir de RUT.
+    """
+    partes = [parte for parte in str(nombre).split() if parte]
+    if not partes:
+        return ""
+    if len(partes) == 1:
+        return partes[0]
+    return f"{partes[0]} {partes[1][0].upper()}."

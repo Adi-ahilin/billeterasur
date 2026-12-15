@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { cerrarSesion, iniciarSesion, obtenerPerfil } from "./api";
+import { cerrarSesion, iniciarSesion, obtenerPerfil, obtenerSaldo } from "./api";
 import Registro from "./Registro";
 import "./App.css";
 
@@ -103,8 +103,33 @@ function Login({ alEntrar, alRegistrarse }) {
   );
 }
 
+const ETIQUETAS = {
+  CARGA: "Carga de saldo",
+  ENVIO: "Envío",
+  RECEPCION: "Recepción",
+};
+
+function formatearMonto(valor) {
+  const numero = Number(valor);
+  const texto = new Intl.NumberFormat("es-CL", {
+    style: "currency",
+    currency: "CLP",
+    maximumFractionDigits: 0,
+  }).format(Math.abs(numero));
+  return numero < 0 ? `− ${texto}` : texto;
+}
+
 function Perfil({ perfil, alSalir }) {
   const [saliendo, setSaliendo] = useState(false);
+  const [billetera, setBilletera] = useState(null);
+  const [errorSaldo, setErrorSaldo] = useState(null);
+
+  useEffect(() => {
+    obtenerSaldo().then((r) => {
+      if (r.ok) setBilletera(r.datos);
+      else setErrorSaldo(r.errores?.general?.join(" ") ?? "No se pudo obtener el saldo.");
+    });
+  }, []);
 
   async function salir() {
     setSaliendo(true);
@@ -117,6 +142,39 @@ function Perfil({ perfil, alSalir }) {
       <section className="tarjeta exito">
         <div className="marca">BilleteraSur</div>
         <h1>Mi cuenta</h1>
+
+        <div className="saldo">
+          <span className="saldo-titulo">Saldo disponible</span>
+          <strong className="saldo-monto">
+            {billetera ? formatearMonto(billetera.saldo) : "—"}
+          </strong>
+        </div>
+
+        {errorSaldo && <div className="alerta" role="alert">{errorSaldo}</div>}
+
+        {billetera && (
+          <>
+            <h2 className="subtitulo">Últimos movimientos</h2>
+            {billetera.movimientos.length === 0 ? (
+              <p className="vacio">Todavía no hay movimientos en esta cuenta.</p>
+            ) : (
+              <ul className="movimientos">
+                {billetera.movimientos.map((m) => (
+                  <li key={m.fecha} className="movimiento">
+                    <span>
+                      {ETIQUETAS[m.tipo] ?? m.tipo}
+                      {m.contraparte && <span className="mono"> · {m.contraparte}</span>}
+                    </span>
+                    <span className={Number(m.monto) < 0 ? "monto sale" : "monto entra"}>
+                      {formatearMonto(m.monto)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+
         <dl className="resumen">
           <dt>Nombre</dt>
           <dd>{perfil.full_name}</dd>
@@ -129,11 +187,14 @@ function Perfil({ perfil, alSalir }) {
           <dt>Identificador</dt>
           <dd className="mono">{perfil.id}</dd>
         </dl>
+
         <p className="pie">
-          El RUT y el teléfono llegan enmascarados desde el servidor. El dato completo no
-          sale de la API ni siquiera para su propio titular, porque ninguna función de la
-          aplicación lo necesita en el navegador.
+          El RUT y el teléfono llegan enmascarados desde el servidor, y el RUT de la
+          contraparte de cada movimiento también. El dato completo no sale de la API ni
+          siquiera para su propio titular, porque ninguna función de la aplicación lo
+          necesita en el navegador.
         </p>
+
         <button className="boton" onClick={salir} disabled={saliendo}>
           {saliendo ? "Cerrando sesión…" : "Cerrar sesión"}
         </button>
