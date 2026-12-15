@@ -22,5 +22,6 @@ from apps.core.views import security_txt
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/", include("apps.accounts.urls")),
-    path(".well-known/security.txt", security_txt, name="security-txt"),    
+    path(".well-known/security.txt", security_txt, name="security-txt"),
+    path("api/v1/billetera/", include("apps.billetera.urls")),    
 ]

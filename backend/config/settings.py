@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'apps.core',
     'apps.accounts',
+    'apps.billetera',
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -154,7 +155,12 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     # Límite por IP. El límite por cuenta vive en apps.accounts.bloqueo (RS-06).
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"registro": "20/hour", "login": "60/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        "registro": "20/hour", 
+        "login": "60/hour",
+        "transferencia": "30/hour",
+        "destinatario": "20/hour",
+        },
 }
 
 
