@@ -171,3 +171,69 @@ input[aria-invalid="true"] {
   border-left: 3px solid var(--azul);
   padding-left: 11px;
 }
+
+/* Saldo y movimientos */
+.saldo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 1.25rem 0;
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  background: #f4f6f8;
+}
+
+.saldo-titulo {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #5a6672;
+}
+
+.saldo-monto {
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.subtitulo {
+  font-size: 0.95rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.movimientos {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.movimiento {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid #e6e9ec;
+  font-size: 0.9rem;
+}
+
+.movimiento:last-child {
+  border-bottom: none;
+}
+
+.monto {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.monto.entra {
+  color: #1c7c4a;
+}
+
+.monto.sale {
+  color: #9b1c2e;
+}
+
+.vacio {
+  font-size: 0.9rem;
+  color: #5a6672;
+  margin: 0 0 1rem;
+}
