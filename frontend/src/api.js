@@ -98,3 +98,21 @@ export const cerrarSesion = () => pedir("/auth/logout/", { method: "POST" });
 export const obtenerPerfil = () => pedir("/auth/perfil/");
 
 export const obtenerSaldo = () => pedir("/billetera/saldo/");
+
+
+export const crearCobro = (monto) =>
+  pedir("/billetera/cobros/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ monto }),
+  });
+
+export const consultarCobro = (token) =>
+  pedir(`/billetera/cobros/${encodeURIComponent(token)}/`);
+
+export const pagarCobro = (token) =>
+  pedir("/billetera/cobros/pagar/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
+  });

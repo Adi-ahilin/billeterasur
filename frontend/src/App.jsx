@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { cerrarSesion, iniciarSesion, obtenerPerfil, obtenerSaldo } from "./api";
+import { GenerarCobro, PagarCobro } from "./Cobros";
 import Registro from "./Registro";
 import "./App.css";
+
 
 export default function App() {
   const [perfil, setPerfil] = useState(null);
@@ -91,8 +93,9 @@ function Login({ alEntrar, alRegistrarse }) {
         </form>
 
         <p className="ayuda">
-          El mensaje de error es el mismo para contraseña incorrecta y para cuenta
-          inexistente: distinguirlos permitiría averiguar qué correos están registrados.
+             ¿Olvidaste tu contraseña? Escríbenos a <strong>soporte@billeterasur.cl</strong>.
+          No enviamos enlaces de recuperación por correo: la contraseña se restablece
+          con verificación de identidad en el canal de soporte.
         </p>
 
         <button className="boton secundario" onClick={alRegistrarse}>
@@ -123,6 +126,18 @@ function Perfil({ perfil, alSalir }) {
   const [saliendo, setSaliendo] = useState(false);
   const [billetera, setBilletera] = useState(null);
   const [errorSaldo, setErrorSaldo] = useState(null);
+  const [seccion, setSeccion] = useState("resumen");
+
+  function refrescar() {
+    obtenerSaldo().then((r) => {
+      if (r.ok) {
+        setBilletera(r.datos);
+        setErrorSaldo(null);
+      } else {
+        setErrorSaldo(r.errores?.general?.join(" ") ?? "No se pudo obtener el saldo.");
+      }
+    });
+  }
 
   useEffect(() => {
     obtenerSaldo().then((r) => {
@@ -174,6 +189,31 @@ function Perfil({ perfil, alSalir }) {
             )}
           </>
         )}
+
+        <div className="pestanas">
+          <button
+            className={seccion === "resumen" ? "pestana activa" : "pestana"}
+            onClick={() => setSeccion("resumen")}
+          >
+            Resumen
+          </button>
+          <button
+            className={seccion === "cobrar" ? "pestana activa" : "pestana"}
+            onClick={() => setSeccion("cobrar")}
+          >
+            Cobrar
+          </button>
+          <button
+            className={seccion === "pagar" ? "pestana activa" : "pestana"}
+            onClick={() => setSeccion("pagar")}
+          >
+            Pagar
+          </button>
+        </div>
+
+        {seccion === "cobrar" && <GenerarCobro />}
+        {seccion === "pagar" && <PagarCobro alPagar={refrescar} />}
+
 
         <dl className="resumen">
           <dt>Nombre</dt>
