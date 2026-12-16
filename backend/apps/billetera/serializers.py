@@ -36,3 +36,18 @@ class ConsultaDestinatarioSerializer(SerializerEstricto):
         rut = normalize_rut(valor)
         validate_rut(rut)
         return rut
+
+
+class CobroSerializer(SerializerEstricto):
+    monto = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=MONTO_MINIMO,
+        max_value=MONTO_MAXIMO,
+    )
+
+
+class PagoCobroSerializer(SerializerEstricto):
+    # Solo el token. No hay campo monto a proposito, y como el serializador
+    # rechaza lo no declarado, mandarlo devuelve 400 en vez de ignorarse.
+    token = serializers.UUIDField()    

@@ -160,6 +160,7 @@ REST_FRAMEWORK = {
         "login": "60/hour",
         "transferencia": "30/hour",
         "destinatario": "20/hour",
+        "cobro": "60/hour",
         },
 }
 
